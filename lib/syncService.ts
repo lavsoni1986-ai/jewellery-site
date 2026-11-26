@@ -16,7 +16,7 @@
  * 6. Dry run mode supported for pre-flight verification.
  */
 
-import { collection, getDocs, doc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, getDocs, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
   fetchAllJewelleryCardProducts,
@@ -156,6 +156,13 @@ export async function syncJewelleryCardToFirebase(
   }
 
   // 3. Process each JewelleryCard product in source catalogue order
+  interface PendingWrite {
+    type: "set" | "update";
+    docId: string;
+    payload: Record<string, unknown>;
+  }
+  const pendingWrites: PendingWrite[] = [];
+
   for (let index = 0; index < fetchedProducts.length; index++) {
     const jcProduct = fetchedProducts[index];
     try {
@@ -218,7 +225,7 @@ export async function syncJewelleryCardToFirebase(
           }
 
           if (!dryRun) {
-            await updateDoc(doc(db, "products", matchedDoc.id), updatePayload);
+            pendingWrites.push({ type: "update", docId: matchedDoc.id, payload: updatePayload });
           }
 
           updatedCount++;
@@ -258,7 +265,7 @@ export async function syncJewelleryCardToFirebase(
         };
 
         if (!dryRun) {
-          await setDoc(doc(db, "products", newDocId), newDocData);
+          pendingWrites.push({ type: "set", docId: newDocId, payload: newDocData });
         }
 
         // Register in our in-memory maps to prevent intra-batch duplicate creation
@@ -285,6 +292,24 @@ export async function syncJewelleryCardToFirebase(
         image: jcProduct.image,
         reason: msg,
       });
+    }
+  }
+
+  // Commit all Firestore writes in batches of 400 (Firestore max is 500 per batch)
+  if (!dryRun && pendingWrites.length > 0) {
+    const BATCH_SIZE = 400;
+    for (let i = 0; i < pendingWrites.length; i += BATCH_SIZE) {
+      const chunk = pendingWrites.slice(i, i + BATCH_SIZE);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const ref = doc(db, "products", item.docId);
+        if (item.type === "set") {
+          batch.set(ref, item.payload);
+        } else {
+          batch.update(ref, item.payload);
+        }
+      }
+      await batch.commit();
     }
   }
 

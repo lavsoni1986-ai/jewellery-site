@@ -86,14 +86,31 @@ export default function AdminPage() {
   });
 
   useEffect(() => {
-    const adminStatus = localStorage.getItem("admin");
-    if (adminStatus === "true") {
-      setIsAuthenticated(true);
-      fetchProducts();
-      fetchCategories();
-      fetchGoldRate();
-      fetchSyncStatus();
-    }
+    const verifySession = async () => {
+      const adminStatus = localStorage.getItem("admin");
+      if (adminStatus !== "true") return;
+
+      try {
+        const res = await fetch("/api/admin/login", { credentials: "include" });
+        const data = await res.json();
+        if (data.authenticated) {
+          setIsAuthenticated(true);
+          fetchProducts();
+          fetchCategories();
+          fetchGoldRate();
+          fetchSyncStatus();
+          return;
+        }
+      } catch {
+        // Fall through to clear stale local session
+      }
+
+      // Clear stale localStorage flag when server session cookie is missing/expired
+      localStorage.removeItem("admin");
+      setIsAuthenticated(false);
+    };
+
+    verifySession();
   }, []);
 
   const fetchSyncStatus = async () => {
@@ -114,6 +131,7 @@ export default function AdminPage() {
       const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ password }),
       });
 
@@ -144,7 +162,8 @@ export default function AdminPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ dryRun, maxPages: 100 }),
+        credentials: "include",
+        body: JSON.stringify({ dryRun, maxPages: 250 }),
       });
 
       // If session cookie is missing or expired, prompt for password to authenticate
@@ -159,6 +178,7 @@ export default function AdminPage() {
         const loginRes = await fetch("/api/admin/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ password: enteredPassword }),
         });
 
@@ -175,8 +195,23 @@ export default function AdminPage() {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ dryRun, maxPages: 100 }),
+          credentials: "include",
+          body: JSON.stringify({ dryRun, maxPages: 250 }),
         });
+      }
+
+      if (!res.ok) {
+        const errText = await res.text();
+        let errMsg = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          errMsg = parsed.error || parsed.message || errMsg;
+        } catch {
+          if (errText) errMsg = `${errMsg}: ${errText.slice(0, 120)}`;
+        }
+        setSyncSummary(`❌ Sync Failed: ${errMsg}`);
+        alert(`Sync Failed: ${errMsg}`);
+        return;
       }
 
       const data = await res.json();

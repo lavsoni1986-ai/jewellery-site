@@ -235,41 +235,69 @@ export async function fetchAllJewelleryCardProducts(
   totalReported: number;
   errors: string[];
 }> {
-  const maxPages = options.maxPages ?? 100;
+  const maxPages = options.maxPages ?? 250;
   const startPage = options.startPage ?? 1;
   const timeoutMs = options.timeoutMs ?? 15000;
-  const delayMs = options.delayBetweenPagesMs ?? 150;
+  const delayMs = options.delayBetweenPagesMs ?? 50;
 
   const productMap = new Map<string, JewelleryCardProduct>();
   const errors: string[] = [];
-  let currentPage = startPage;
-  let lastPage = startPage;
-  let totalReported = 0;
   let pagesFetched = 0;
 
-  while (currentPage <= lastPage && currentPage <= maxPages) {
-    try {
-      const result = await fetchJewelleryCardPage(currentPage, timeoutMs);
-      pagesFetched++;
-      lastPage = result.lastPage;
-      totalReported = result.total;
+  // Fetch first page to discover lastPage and totalReported
+  let firstResult: FetchPageResult;
+  try {
+    firstResult = await fetchJewelleryCardPage(startPage, timeoutMs);
+    pagesFetched++;
+    for (const prod of firstResult.products) {
+      if (!productMap.has(prod.id)) {
+        productMap.set(prod.id, prod);
+      }
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errors.push(`Page ${startPage} fetch error: ${msg}`);
+    return {
+      products: [],
+      pagesFetched: 0,
+      totalReported: 0,
+      errors,
+    };
+  }
 
-      for (const prod of result.products) {
-        if (!productMap.has(prod.id)) {
-          productMap.set(prod.id, prod);
+  const lastPage = Math.min(firstResult.lastPage, maxPages);
+  const totalReported = firstResult.total;
+
+  // Fetch remaining pages in small concurrent batches to stay fast and polite
+  const CONCURRENCY = 6;
+  for (let batchStart = startPage + 1; batchStart <= lastPage; batchStart += CONCURRENCY) {
+    const batchEnd = Math.min(batchStart + CONCURRENCY - 1, lastPage);
+    const pageNums: number[] = [];
+    for (let p = batchStart; p <= batchEnd; p++) {
+      pageNums.push(p);
+    }
+
+    const results = await Promise.allSettled(
+      pageNums.map((p) => fetchJewelleryCardPage(p, timeoutMs))
+    );
+
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (r.status === "fulfilled") {
+        pagesFetched++;
+        for (const prod of r.value.products) {
+          if (!productMap.has(prod.id)) {
+            productMap.set(prod.id, prod);
+          }
         }
+      } else {
+        const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
+        errors.push(`Page ${pageNums[i]} fetch error: ${msg}`);
       }
+    }
 
-      if (currentPage >= lastPage) break;
-      currentPage++;
-
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      errors.push(`Page ${currentPage} fetch error: ${msg}`);
-      break;
+    if (delayMs > 0 && batchEnd < lastPage) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
 
