@@ -19,6 +19,7 @@ import { optimizeCloudinaryUrl, enhanceJewelleryImage, enhanceJewelleryImageBasi
 import { Lock, LogOut, Upload, Trash2 } from "lucide-react";
 import jsPDF from "jspdf";
 import { calculatePrice, calculatePriceBreakdown } from "@/lib/calcPrice";
+import { sortProducts } from "@/lib/sortProducts";
 
 interface Product {
   id: string;
@@ -30,6 +31,7 @@ interface Product {
   category?: string;
   carat?: number;
   jewelleryCardProductId?: string;
+  jewelleryCardSortOrder?: number;
   source?: string;
   sourceProductId?: string;
   sourceUrl?: string;
@@ -215,7 +217,8 @@ export default function AdminPage() {
 
   const fetchProducts = async () => {
     const snapshot = await getDocs(collection(db, "products"));
-    setProducts(snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as Omit<Product, 'id'>) })));
+    const list = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as Omit<Product, 'id'>) }));
+    setProducts(sortProducts(list));
   };
 
   const fetchCategories = async () => {

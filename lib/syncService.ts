@@ -155,8 +155,9 @@ export async function syncJewelleryCardToFirebase(
     };
   }
 
-  // 3. Process each JewelleryCard product
-  for (const jcProduct of fetchedProducts) {
+  // 3. Process each JewelleryCard product in source catalogue order
+  for (let index = 0; index < fetchedProducts.length; index++) {
+    const jcProduct = fetchedProducts[index];
     try {
       // Find matching existing product using matching priority
       let matchedDoc: ExistingDocRecord | null = null;
@@ -186,20 +187,23 @@ export async function syncJewelleryCardToFirebase(
         const currentName = existingData.name;
         const currentImage = existingData.image;
         const currentCat = existingData.category;
+        const currentSortOrder = existingData.jewelleryCardSortOrder;
 
         const needsImageUpdate = Boolean(jcProduct.image && jcProduct.image !== currentImage);
         const needsNameUpdate = Boolean(jcProduct.name && jcProduct.name !== currentName);
         const needsCatUpdate = Boolean(jcProduct.category && jcProduct.category !== currentCat && !currentCat);
         const needsIdBackfill = !existingData.jewelleryCardProductId;
+        const needsSortOrderUpdate = currentSortOrder !== index;
 
-        if (needsImageUpdate || needsNameUpdate || needsCatUpdate || needsIdBackfill) {
+        if (needsImageUpdate || needsNameUpdate || needsCatUpdate || needsIdBackfill || needsSortOrderUpdate) {
           // Prepare source-owned update payload
-          // CRITICAL: Preserve all business metadata (weight, making, carat, stock, price, etc.)
+          // CRITICAL: Preserve all business metadata (weight, making, carat, stock, price, createdAt, etc.)
           const updatePayload: Record<string, unknown> = {
             jewelleryCardProductId: jcProduct.id,
             sourceProductId: jcProduct.id,
             source: "jewellerycard",
             sourceUrl: jcProduct.sourceUrl || "https://jewellerycard.in/ANSHU-JEWELLERS",
+            jewelleryCardSortOrder: index,
             lastSyncedAt: new Date(),
           };
 
@@ -248,6 +252,7 @@ export async function syncJewelleryCardToFirebase(
           sourceProductId: jcProduct.id,
           source: "jewellerycard",
           sourceUrl: jcProduct.sourceUrl || "https://jewellerycard.in/ANSHU-JEWELLERS",
+          jewelleryCardSortOrder: index,
           createdAt: new Date(),
           lastSyncedAt: new Date(),
         };

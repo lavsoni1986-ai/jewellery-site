@@ -11,6 +11,7 @@ import { X, MessageCircle } from "lucide-react";
 import { optimizeCloudinaryUrl, enhanceJewelleryImage } from "@/lib/utils";
 import { useApp } from "@/context/AppContext";
 import { calculatePrice, calculatePriceBreakdown } from "@/lib/calcPrice";
+import { compareProducts } from "@/lib/sortProducts";
 
 interface Product {
   id: string;
@@ -21,8 +22,12 @@ interface Product {
   stock?: number;
   category?: string;
   carat?: number;
+  jewelleryCardSortOrder?: number;
   jewelleryCardProductId?: string;
+  sourceProductId?: string;
   source?: string;
+  createdAt?: unknown;
+  lastSyncedAt?: unknown;
 }
 
 const CATEGORY_MAP: { [key: string]: string } = {
@@ -183,7 +188,7 @@ export default function JewelleryClient() {
         (cleanProductCat.length > 0 && cleanProductCat === cleanDesignFilter);
 
       return categoryMatch && purityMatch && budgetMatch && weightMatch && designMatch;
-    }).sort((a, b) => (a.name || "").localeCompare(b.name || "")).filter(p => {
+    }).sort(compareProducts).filter(p => {
       if (searchTerm) {
         const searchKey = searchTerm.toLowerCase().trim();
         return (p.name || "").toLowerCase().includes(searchKey);

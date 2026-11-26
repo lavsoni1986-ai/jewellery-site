@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { onSnapshot, collection, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { sortProducts } from "@/lib/sortProducts";
 
 interface Product {
   id: string;
@@ -12,6 +13,13 @@ interface Product {
   weight: number;
   carat: number;
   making: number;
+  category?: string;
+  jewelleryCardSortOrder?: number;
+  jewelleryCardProductId?: string;
+  sourceProductId?: string;
+  source?: string;
+  createdAt?: unknown;
+  lastSyncedAt?: unknown;
 }
 
 export interface Category {
@@ -72,7 +80,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         id: doc.id,
         ...doc.data()
       })) as Product[];
-      setProducts(productsData);
+      setProducts(sortProducts(productsData));
       setLoading(false);
     });
 
