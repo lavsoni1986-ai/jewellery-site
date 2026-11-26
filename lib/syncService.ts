@@ -92,6 +92,33 @@ export async function syncJewelleryCardToFirebase(
       if (fetchResult.errors.length > 0) {
         errors.push(...fetchResult.errors);
       }
+
+      // CRITICAL SORTING SAFETY: Never overwrite existing sort positions on a partial/incomplete fetch
+      const isIncomplete =
+        fetchResult.errors.length > 0 ||
+        (fetchResult.lastPage > 0 && pagesFetched < fetchResult.lastPage) ||
+        (totalCatalogueReported > 0 && fetchedProducts.length < totalCatalogueReported);
+
+      if (isIncomplete) {
+        errors.unshift(
+          `Incomplete JewelleryCard fetch (${pagesFetched}/${fetchResult.lastPage} pages, ${fetchedProducts.length}/${totalCatalogueReported} products). Aborting write to protect existing sort order.`
+        );
+        return {
+          success: false,
+          dryRun,
+          totalFetched: fetchedProducts.length,
+          pagesFetched,
+          totalCatalogueReported,
+          addedCount: 0,
+          updatedCount: 0,
+          unchangedCount: 0,
+          skippedCount: 0,
+          actions: [],
+          errors,
+          durationMs: Date.now() - startTime,
+          timestamp: Date.now(),
+        };
+      }
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

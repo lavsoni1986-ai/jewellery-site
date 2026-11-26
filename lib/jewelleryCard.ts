@@ -232,22 +232,38 @@ export async function fetchAllJewelleryCardProducts(
 ): Promise<{
   products: JewelleryCardProduct[];
   pagesFetched: number;
+  lastPage: number;
   totalReported: number;
   errors: string[];
 }> {
   const maxPages = options.maxPages ?? 250;
   const startPage = options.startPage ?? 1;
   const timeoutMs = options.timeoutMs ?? 15000;
-  const delayMs = options.delayBetweenPagesMs ?? 50;
+  const delayMs = options.delayBetweenPagesMs ?? 100;
 
   const productMap = new Map<string, JewelleryCardProduct>();
   const errors: string[] = [];
   let pagesFetched = 0;
 
+  async function fetchPageWithRetry(page: number, retries = 2): Promise<FetchPageResult> {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await fetchJewelleryCardPage(page, timeoutMs);
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastErr;
+  }
+
   // Fetch first page to discover lastPage and totalReported
   let firstResult: FetchPageResult;
   try {
-    firstResult = await fetchJewelleryCardPage(startPage, timeoutMs);
+    firstResult = await fetchPageWithRetry(startPage);
     pagesFetched++;
     for (const prod of firstResult.products) {
       if (!productMap.has(prod.id)) {
@@ -260,6 +276,7 @@ export async function fetchAllJewelleryCardProducts(
     return {
       products: [],
       pagesFetched: 0,
+      lastPage: 0,
       totalReported: 0,
       errors,
     };
@@ -268,8 +285,8 @@ export async function fetchAllJewelleryCardProducts(
   const lastPage = Math.min(firstResult.lastPage, maxPages);
   const totalReported = firstResult.total;
 
-  // Fetch remaining pages in small concurrent batches to stay fast and polite
-  const CONCURRENCY = 6;
+  // Fetch remaining pages with gentle concurrency (3) + retries to avoid rate-limiting
+  const CONCURRENCY = 3;
   for (let batchStart = startPage + 1; batchStart <= lastPage; batchStart += CONCURRENCY) {
     const batchEnd = Math.min(batchStart + CONCURRENCY - 1, lastPage);
     const pageNums: number[] = [];
@@ -278,7 +295,7 @@ export async function fetchAllJewelleryCardProducts(
     }
 
     const results = await Promise.allSettled(
-      pageNums.map((p) => fetchJewelleryCardPage(p, timeoutMs))
+      pageNums.map((p) => fetchPageWithRetry(p))
     );
 
     for (let i = 0; i < results.length; i++) {
@@ -304,6 +321,7 @@ export async function fetchAllJewelleryCardProducts(
   return {
     products: Array.from(productMap.values()),
     pagesFetched,
+    lastPage,
     totalReported,
     errors,
   };

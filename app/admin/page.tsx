@@ -215,7 +215,7 @@ export default function AdminPage() {
       }
 
       const data = await res.json();
-      if (data.success || data.actions) {
+      if (data.success) {
         const modeText = dryRun ? "🔍 Dry Run Report" : "✅ Synchronization Successful";
         const summary = `${modeText}:\n• Fetched: ${data.totalFetched} products (${data.pagesFetched} pages)\n• Added: ${data.addedCount}\n• Updated: ${data.updatedCount}\n• Unchanged: ${data.unchangedCount}\n• Skipped: ${data.skippedCount}`;
         setSyncSummary(summary);
